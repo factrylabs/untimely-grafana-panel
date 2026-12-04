@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - master
+  # The release workflow runs the suite on the tagged commit.
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build, lint and unit tests
+    runs-on: ubuntu-latest
+    steps:
+      # No workflow pushes over git, so leave no token in .git/config.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck
+      - run: pnpm run lint
+      - run: pnpm run test:ci
+      - run: pnpm run build
+      - name: Check plugin.json
+        run: |
+          id=$(jq -r .id dist/plugin.json)
+          mkdir -p validate && cp -R dist "validate/$id"
+          (cd validate && zip -qr plugin.zip "$id")
+          docker run --pull=always -v "$PWD/validate/plugin.zip:/archive.zip" \
+            grafana/plugin-validator-cli -analyzer=metadatavalid /archive.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist
+          retention-days: 5
+
+  e2e:
+    name: E2E on Grafana ${{ matrix.grafana }}
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The minimum supported version and the newest release.
+        grafana: ['11.6.0', 'latest']
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - name: Start Grafana
+        env:
+          GRAFANA_VERSION: ${{ matrix.grafana }}
+        run: |
+          docker compose up -d --build
+          for _ in $(seq 60); do
+            curl -sf http://localhost:3000/api/health && exit 0
+            sleep 2
+          done
+          docker compose logs
+          exit 1
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright test
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-${{ matrix.grafana }}
+          path: playwright-report
+          retention-days: 5

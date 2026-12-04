@@ -1,0 +1,30 @@
+name: Latest Grafana API compatibility check
+
+on:
+  pull_request:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  compatibilitycheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      # Fails the PR when the plugin uses an API the newest Grafana dropped.
+      - uses: grafana/plugin-actions/is-compatible@3ead4fe1bf6b7b8f6905513d0b8c986f4bc4754a # is-compatible/v1.1.0
+        with:
+          module: ./src/module.ts
+          comment-pr: 'no'
+          fail-if-incompatible: 'yes'
