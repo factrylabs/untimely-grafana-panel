@@ -1,0 +1,29 @@
+# Dependency overrides. Each pins a transitive dependency to a patched
+# release to clear an Aikido finding; drop an entry once whatever pulls in
+# the vulnerable range has moved past it on its own.
+overrides:
+  # From @grafana/data and @grafana/ui. Grafana provides these at runtime,
+  # so the plugin bundle does not ship them.
+  dompurify: 3.5.1
+  i18next: 26.4.4
+  pbf: 5.1.2
+  '@opentelemetry/resources': 2.12.1
+  '@braintree/sanitize-url': 7.0.2
+  immutable@5: 5.2.1
+  # 17.6.1 moves to js-cookie 3.
+  react-use: 17.6.1
+  # From react-router-dom-v5-compat. 6.x has no fix; 5.x is not affected.
+  react-router@6: 7.18.7
+  # From jest and webpack-cli (dev tooling only).
+  jsdom: 30.1.3
+  tldts: 7.4.24
+  '@asamuzakjp/css-color': 7.0.1
+  '@discoveryjs/json-ext': 1.0.0
+  es-module-lexer: 3.0.0
+  yargs: 18.1.0
+
+# Dependencies allowed to run install scripts.
+onlyBuiltDependencies:
+  - '@parcel/watcher'
+  - '@swc/core'
+  - protobufjs

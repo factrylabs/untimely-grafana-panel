@@ -27,3 +27,12 @@ ci/
 e2e-results/
 
 package-lock.json
+.pnpm-store/
+.eslintcache
+
+# Playwright
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+playwright/.auth/
