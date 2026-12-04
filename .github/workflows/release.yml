@@ -38,3 +38,5 @@ jobs:
         with:
           policy_token: ${{ secrets.GRAFANA_ACCESS_POLICY_TOKEN }}
           attestation: true
+          # The action defaults to Node 22; sign-plugin needs 24.5 or newer.
+          node-version: '24'
