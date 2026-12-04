@@ -1,21 +1,16 @@
-import { DataFrame, FieldType } from '@grafana/data';
+import { createDataFrame, DataFrame, FieldType } from '@grafana/data';
 
 // Frames in real layout: time field first, value field second.
 export const frame = (
   refId: string,
   times: number[],
   vals: Array<number | null>,
-): DataFrame => ({
+): DataFrame => createDataFrame({
   refId,
   fields: [
-    {
-      name: 'time', type: FieldType.time, config: {}, values: times,
-    },
-    {
-      name: 'value', type: FieldType.number, config: {}, values: vals,
-    },
+    { name: 'time', type: FieldType.time, values: times },
+    { name: 'value', type: FieldType.number, values: vals },
   ],
-  length: times.length,
 });
 
 const t = (n: number) => Array.from({ length: n }, (_, i) => i * 100);
