@@ -1,13 +1,5 @@
 import { DataFrame, FieldType } from '@grafana/data';
 
-// Plain arrays with a get(i) method, so the same frames work with
-// Vector-based and array-based field values.
-const values = <T>(items: T[]): any => {
-  const arr: any = [...items];
-  arr.get = (i: number) => arr[i];
-  return arr;
-};
-
 // Frames in real layout: time field first, value field second.
 export const frame = (
   refId: string,
@@ -17,10 +9,10 @@ export const frame = (
   refId,
   fields: [
     {
-      name: 'time', type: FieldType.time, config: {}, values: values(times),
+      name: 'time', type: FieldType.time, config: {}, values: times,
     },
     {
-      name: 'value', type: FieldType.number, config: {}, values: values(vals),
+      name: 'value', type: FieldType.number, config: {}, values: vals,
     },
   ],
   length: times.length,

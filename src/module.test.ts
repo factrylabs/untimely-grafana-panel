@@ -1,4 +1,4 @@
-import { ArrayVector, FieldType } from '@grafana/data';
+import { FieldType } from '@grafana/data';
 import convertToPoints from './convertToPoints';
 
 const getFrame = (values: number[], times: number[], refId = '') => ({
@@ -8,13 +8,13 @@ const getFrame = (values: number[], times: number[], refId = '') => ({
       name: '',
       type: FieldType.number,
       config: {},
-      values: new ArrayVector(values),
+      values,
     },
     {
       name: '',
       type: FieldType.time,
       config: {},
-      values: new ArrayVector(times),
+      values: times,
     },
   ],
   length: values.length,
