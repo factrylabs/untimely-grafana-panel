@@ -27,6 +27,7 @@ export class OffsetsEditor extends PureComponent<StandardEditorProps> {
         )}
         {ySeries.map((serie) => (
           <Field
+            key={serie.refId}
             label={`Offset for ${serie.name || serie.refId || '-'}`}
           >
             <Input

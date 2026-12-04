@@ -1,256 +1,245 @@
-import $ from 'jquery';
-import React, { PureComponent } from 'react';
-import { PanelProps } from '@grafana/data';
-import { FlotPosition } from '@grafana/ui/components/Graph/types.d';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import uPlot from 'uplot';
+import 'uplot/dist/uPlot.min.css';
+import { css } from '@emotion/css';
+import { GrafanaTheme2, PanelProps } from '@grafana/data';
+import { LegendDisplayMode } from '@grafana/schema';
 import {
-  CustomScrollbar, VizLegend, LegendDisplayMode, VizLegendItem,
+  Portal, SeriesTable, useStyles2, useTheme2, VizLayout, VizLegend, VizLegendItem, VizTooltipContainer,
 } from '@grafana/ui';
-import { Tooltip } from './Tooltip';
-import { Serie, Options, XValue } from './types';
+import { Options, Serie, XValue } from './types';
 import convertToPoints from './convertToPoints';
 import { generateTicks } from './ticks';
+import {
+  hoverAt, selectionToTimeRange, tickLabel, toAlignedData,
+} from './plot';
 
-interface Props extends PanelProps<Options> {
-  height: number;
+// flot's default series colours, which v0.3.1 drew with.
+const FLOT_COLORS = ['#edc240', '#afd8f8', '#cb4b4b', '#4da74d', '#9440ed'];
+
+const getStyles = (theme: GrafanaTheme2) => ({
+  noData: css({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: '100%',
+    color: theme.colors.text.secondary,
+  }),
+  marker: css({
+    position: 'absolute',
+    width: 8,
+    height: 8,
+    marginLeft: -4,
+    marginTop: -4,
+    borderRadius: '50%',
+    borderWidth: 2,
+    borderStyle: 'solid',
+    pointerEvents: 'none',
+  }),
+});
+
+interface Cursor {
+  value: number;
+  clientX: number;
+  clientY: number;
+}
+
+export const Panel = ({
+  data, options, width, height, onChangeTimeRange,
+}: PanelProps<Options>) => {
+  const theme = useTheme2();
+  const styles = useStyles2(getStyles);
+  const { xseries, offsets, accuracy } = options;
+
+  const xFrame = data.series.find((s) => s.refId === xseries);
+  // convertToPoints skips empty frames, so drop them here to keep labels,
+  // colours and series in the same order.
+  const yFrames = data.series.filter((s) => s.refId !== xseries && s.length > 0);
+
+  const { series, xSerie } = useMemo(
+    () => convertToPoints(xFrame, yFrames, offsets || {}),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data, xseries, offsets],
+  );
+
+  const colors = useMemo(() => series.map((_, i) => (
+    i < FLOT_COLORS.length
+      ? FLOT_COLORS[i]
+      : theme.visualization.getColorByName(theme.visualization.palette[i % theme.visualization.palette.length])
+  )), [series, theme]);
+
+  const labels = yFrames.map((frame) => frame.name || frame.refId || '');
+  const legendItems: VizLegendItem[] = xFrame && series.length
+    ? labels.map((label, i) => ({
+      label, color: colors[i], yAxis: 1, disabled: false,
+    }))
+    : [];
+
+  const legend = legendItems.length ? (
+    <VizLayout.Legend placement="bottom" maxHeight="35%">
+      <VizLegend placement="bottom" displayMode={LegendDisplayMode.List} items={legendItems} />
+    </VizLayout.Legend>
+  ) : null;
+
+  return (
+    <VizLayout width={width} height={height} legend={legend}>
+      {(w, h) => (series.length
+        ? (
+          <Plot
+            width={w}
+            height={h}
+            series={series}
+            xSerie={xSerie}
+            colors={colors}
+            labels={labels}
+            accuracy={accuracy}
+            onChangeTimeRange={onChangeTimeRange}
+          />
+        )
+        : <div className={styles.noData}>No data</div>)}
+    </VizLayout>
+  );
+};
+
+interface PlotProps {
   width: number;
-}
-interface State {
-  noData: boolean;
-  hoverItem?: any;
-  plot?: Plot;
-  tooltipContent?: any;
-  series?: Serie[];
-  xSerie?: XValue[];
-}
-
-interface Plot extends jquery.flot.plot { // eslint-disable-line
-  clearSelection(): void;
-  findNearbyItem(x: number, y: number, radius: number): any;
+  height: number;
+  series: Serie[];
+  xSerie: XValue[];
+  colors: string[];
+  labels: string[];
+  accuracy: number;
+  onChangeTimeRange: PanelProps['onChangeTimeRange'];
 }
 
-interface PlotOptions extends jquery.flot.plotOptions { // eslint-disable-line
-  selection: object;
-}
+const Plot = ({
+  width, height, series, xSerie, colors, labels, accuracy, onChangeTimeRange,
+}: PlotProps) => {
+  const theme = useTheme2();
+  const styles = useStyles2(getStyles);
+  const ref = useRef<HTMLDivElement>(null);
+  // Resizing calls setSize instead of rebuilding the plot, so the build
+  // reads the size at that moment from here. Declared before the build
+  // effect so it runs first.
+  const size = useRef({ width, height });
+  useEffect(() => {
+    size.current = { width, height };
+  });
+  const [plot, setPlot] = useState<uPlot>();
+  const [cursor, setCursor] = useState<Cursor>();
 
-export class Panel extends PureComponent<Props, State> {
-  element: HTMLElement | null = null;
+  // The selection hook outlives renders, so read the latest callback here.
+  const onChangeRef = useRef(onChangeTimeRange);
+  useEffect(() => {
+    onChangeRef.current = onChangeTimeRange;
+  }, [onChangeTimeRange]);
 
-  $element: JQuery<HTMLElement> | null = null; // eslint-disable-line
-
-  constructor(props: Props) {
-    super(props);
-    this.state = {
-      noData: false,
+  useEffect(() => {
+    if (!ref.current) {
+      return undefined;
+    }
+    const axis = {
+      stroke: theme.colors.text.secondary,
+      grid: { stroke: theme.colors.border.weak, width: 1 },
+      ticks: { stroke: theme.colors.border.weak, width: 1 },
+      font: `12px ${theme.typography.fontFamily}`,
     };
-  }
-
-  componentDidMount() {
-    if (this.element) {
-      this.$element = $(this.element);
-      this.$element.on('plothover', this.onPlotHover);
-      this.$element.on('plotselected', this.onPlotSelected);
-    }
-
-    this.drawGraph();
-  }
-
-  componentDidUpdate(prevProps: PanelProps<Options>, prevState: State) {
-    const { series } = this.state;
-    if (prevProps !== this.props || ((series || []).length !== (prevState.series || []).length)) {
-      this.drawGraph();
-    }
-  }
-
-  getSeries() {
-    const { data: { series }, options: { offsets, xseries } } = this.props;
-
-    const xDataFrame = this.getXSerie();
-
-    const yDataFrames = series.filter((serie) => (
-      serie.refId !== xseries
-    ));
-
-    return convertToPoints(xDataFrame, yDataFrames, offsets);
-  }
-
-  getXSerie() {
-    const { data: { series }, options } = this.props;
-    return series.find((serie) => (
-      serie.refId === options.xseries
-    ));
-  }
-
-  onPlotHover = (_event: any, position: FlotPosition) => {
-    const { plot, series, xSerie } = this.state;
-    if (!plot || !series || !xSerie) {
-      return;
-    }
-    plot.unhighlight();
-
-    if (position.x <= 0) {
-      this.setState({ hoverItem: undefined });
-      return;
-    }
-
-    const { xaxis }: any = plot.getAxes();
-
-    const point: any = xaxis.c2p(position.pageX - plot.offset().left as any);
-    this.setState({ hoverItem: point });
-    this.highlight(point);
-  }
-
-  onPlotSelected = (_event: any, { xaxis }: any) => {
-    const { onChangeTimeRange } = this.props;
-    const { plot, series, xSerie } = this.state;
-    if (!plot || !series || !xSerie) {
-      return;
-    }
-
-    const min = Math.floor(xaxis.from);
-    const from = xSerie.find((d: XValue) => d.value >= min);
-    const max = Math.ceil(xaxis.to);
-    const to = xSerie.find((d: XValue) => d.value >= max);
-
-    if (!!from && !!to) {
-      onChangeTimeRange({ from: from.time, to: to.time });
-      plot.clearSelection();
-    }
-  }
-
-  getLegendItems(): VizLegendItem[] {
-    const { plot } = this.state;
-    const { data: { series }, options } = this.props;
-
-    if (!plot) {
-      return [];
-    }
-    const plotData = plot.getData();
-    if (!plotData.length) {
-      return [];
-    }
-
-    if (!series.some((serie) => serie.refId === options.xseries)) {
-      return [];
-    }
-
-    return series.filter((serie) => (
-      serie.refId !== options.xseries
-    )).map((serie, idx) => ({
-      label: serie.name || serie.refId || '',
-      isVisible: true,
-      color: plotData[idx].color,
-      yAxis: 1,
-    }));
-  }
-
-  highlight(point: number) {
-    const { plot, series } = this.state;
-    if (!series || !plot) {
-      return;
-    }
-
-    series.forEach((serie, index: any) => {
-      const match = serie.data.findIndex((s) => s[0].value >= point);
-      plot.highlight(index, match as any);
-    });
-  }
-
-  drawGraph() {
-    const { series, xSerie } = this.getSeries();
-    const { width, options: { accuracy } } = this.props;
-
-    if (this.$element === null) {
-      return;
-    }
-
-    this.setState({ noData: series.length < 1 });
-
-    try {
-      const plot = $.plot(
-        this.$element,
-        series.map(({ data: points }) => (
-          points.map((point) => [point[0].value, point[1]])
-        )),
+    const opts: uPlot.Options = {
+      ...size.current,
+      legend: { show: false },
+      scales: { x: { time: false } },
+      cursor: {
+        y: false,
+        points: { show: false },
+        drag: { x: true, y: false, setScale: false },
+      },
+      series: [
+        {},
+        ...series.map((_, i) => ({
+          stroke: colors[i],
+          // flot's default line width.
+          width: 2,
+          points: { show: false },
+        })),
+      ],
+      axes: [
         {
-          grid: {
-            hoverable: true,
-            clickable: true,
-            borderWidth: 0,
-          },
-          series: {
-            lines: { show: true },
-          },
-          xaxis: {
-            tickDecimals: accuracy,
-            ticks: generateTicks(series, xSerie, width),
-            tickFormatter: (val) => {
-              const values = xSerie.filter((s) => s.value === val);
-              const resets = values.find((s) => s.isResetPoint);
+          ...axis,
+          splits: (u: uPlot) => generateTicks(series, xSerie, u.width),
+          values: (_u: uPlot, splits: number[]) => splits.map((v) => tickLabel(v, xSerie, accuracy)),
+        },
+        axis,
+      ],
+      hooks: {
+        setCursor: [(u) => {
+          const { left, top } = u.cursor;
+          if (left === undefined || top === undefined || left < 0) {
+            setCursor(undefined);
+            return;
+          }
+          const rect = u.over.getBoundingClientRect();
+          setCursor({ value: u.posToVal(left, 'x'), clientX: rect.left + left, clientY: rect.top + top });
+        }],
+        setSelect: [(u) => {
+          const { left, width: selected } = u.select;
+          if (selected <= 0) {
+            return;
+          }
+          const range = selectionToTimeRange(u.posToVal(left, 'x'), u.posToVal(left + selected, 'x'), xSerie);
+          if (range) {
+            onChangeRef.current(range);
+            u.setSelect({
+              left: 0, top: 0, width: 0, height: 0,
+            }, false);
+          }
+        }],
+      },
+    };
+    const u = new uPlot(opts, toAlignedData(series), ref.current);
+    setPlot(u);
+    return () => {
+      u.destroy();
+      setPlot(undefined);
+      setCursor(undefined);
+    };
+  }, [series, xSerie, colors, accuracy, theme]);
 
-              if (!values.length) {
-                return '?';
-              }
+  useEffect(() => {
+    plot?.setSize({ width, height });
+  }, [plot, width, height]);
 
-              if (!resets) {
-                return values[0].label.toFixed(accuracy);
-              }
-              return `${values[0].label.toFixed(accuracy)}&nbsp;&darr;`;
-            },
-          },
-          crosshair: {
-            mode: 'x',
-          },
-          selection: {
-            mode: 'x',
-          },
-        } as PlotOptions,
-      ) as Plot;
+  const hover = hoverAt(cursor?.value, series, xSerie, accuracy);
 
-      this.setState({ plot, series, xSerie });
-    } catch (err) {
-      throw new Error('Error rendering panel');
-    }
-  }
-
-  render() {
-    const { height, width, options: { accuracy } } = this.props;
-    const {
-      hoverItem, noData, xSerie, series,
-    } = this.state;
-
-    return (
-      <div className="graph-panel" style={{ overflow: 'visible' }}>
-        <div
-          ref={(ref) => { this.element = ref; }}
-          style={{ height, width }}
-          className="graph-panel__chart"
-          id="panel-random-id"
-          onMouseLeave={() => {
-            this.setState({ hoverItem: undefined });
-          }}
-        />
-        <Tooltip
-          accuracy={accuracy}
-          items={this.getLegendItems()}
-          series={series}
-          xSerie={xSerie}
-          hoveredValue={hoverItem}
-        />
-        <div style={{ maxHeight: '35%', padding: '10px 0' }}>
-          <CustomScrollbar hideHorizontalTrack>
-            <VizLegend
-              items={this.getLegendItems()}
-              displayMode={LegendDisplayMode.List}
-              placement="bottom"
+  return (
+    <>
+      <div ref={ref} />
+      {plot && hover && createPortal(
+        hover.points.map((p, i) => p && (
+          <div
+            key={i}
+            className={styles.marker}
+            style={{ left: plot.valToPos(p.x, 'x'), top: plot.valToPos(p.y, 'y'), borderColor: colors[i] }}
+          />
+        )),
+        plot.over,
+      )}
+      {cursor && hover && (
+        <Portal>
+          <VizTooltipContainer
+            data-testid="untimely-tooltip"
+            position={{ x: cursor.clientX, y: cursor.clientY }}
+            offset={{ x: 25, y: 25 }}
+          >
+            <SeriesTable
+              timestamp={hover.x}
+              series={hover.values.map((value, i) => ({ color: colors[i], label: labels[i], value }))}
             />
-          </CustomScrollbar>
-        </div>
-        {noData && (
-          <div className="datapoints-warning">No data</div>
-        )}
-      </div>
-    );
-  }
-}
+          </VizTooltipContainer>
+        </Portal>
+      )}
+    </>
+  );
+};
 
 export default Panel;

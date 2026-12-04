@@ -1,14 +1,12 @@
 # Untimely
 
-![Untimely Grafana Panel Screenshot](https://www.factry.io/blog/introducing-the-untimely-grafana-panel/panel.png "Untimely Grafana Panel Screenshot")
+![Untimely panel with two series, a reset and the tooltip](https://raw.githubusercontent.com/factrylabs/untimely-grafana-panel/master/src/img/screenshot.png)
 
 ## Introduction
 The Untimely Grafana plugin is a panel that facilitates working with distances on the x-axis (or anything else that isn't time).
 
 You add queries to your visualization, then select the query that represents the x-axis. The different series will then be interlinked
 based on their timestamps.
-
-It's based on the Grafana React example using Typescript.
 
 ## Features
 
@@ -17,13 +15,15 @@ It's based on the Grafana React example using Typescript.
 - Tooltip: the panel has a simple tooltip, supporting multiple series, similar to the default Grafana tooltip
 - Offset: when the x-values have a certain offset, you can define this
 
+## Requirements
+Grafana 11.6.0 or newer. For Grafana 8 to 10, use v0.3.1.
+
 ## Installation
 To install the plugin:
 
-- First build the plugin (`yarn build`)
-- Rename the `dist/` folder to a nicer name, identifying it in the plugin directory
-- Copy that directory to `/var/lib/grafana/plugins` in your Grafana installation
-- Restart the grafana server (`sudo systemctl restart grafana-server`)
+- Download the zip from the [latest release](https://github.com/factrylabs/untimely-grafana-panel/releases/latest)
+- Unzip it into the Grafana plugin directory (`/var/lib/grafana/plugins` by default)
+- Restart the Grafana server (`sudo systemctl restart grafana-server`)
 
 ## Usage and tips
 - Use the decimal formatting to choose how many decimals should be in the ticks and on the tooltip
@@ -32,27 +32,30 @@ To install the plugin:
 - Use fill (none) to fill up missing values for the group by
 
 ## Development
-Make **sure** you are running Node 12
+Use the Node version in `.nvmrc` and pnpm (the version is pinned in `package.json`).
 
-First, install dependencies:
+Install dependencies:
 ```
-yarn install --pure-lockfile
-```
-
-To work with this plugin run:
-```
-yarn dev
+pnpm install
 ```
 
-or
+Build in watch mode and start a Grafana with a provisioned dashboard that exercises resets and offsets (http://localhost:3000):
 ```
-yarn watch
+pnpm run dev
+pnpm run server
 ```
 
-This will run linting tools and apply prettier fix.
+Set `GRAFANA_VERSION` to run another Grafana version, for example `GRAFANA_VERSION=11.6.0 pnpm run server`.
 
-
-To build the plugin run:
+Run the checks:
 ```
-yarn build
+pnpm run typecheck
+pnpm run lint
+pnpm run test:ci
+pnpm run e2e   # needs the Grafana from `pnpm run server`
+```
+
+Build the plugin:
+```
+pnpm run build
 ```

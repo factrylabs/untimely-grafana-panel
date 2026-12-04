@@ -18,13 +18,13 @@
       {"name": "Website", "url": "https://www.factry.io"},
       {"name": "License", "url": "https://github.com/factrylabs/untimely-grafana-panel/blob/master/LICENSE"}
     ],
-    "screenshots": [],
+    "screenshots": [{ "name": "Resets and offsets", "path": "img/screenshot.png" }],
     "version": "%VERSION%",
     "updated": "%TODAY%"
   },
 
   "dependencies": {
-    "grafanaDependency": ">=8.3.2",
+    "grafanaDependency": ">=11.6.0",
     "plugins": []
   }
 }
