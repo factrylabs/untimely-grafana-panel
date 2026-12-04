@@ -1,6 +1,6 @@
 # Untimely
 
-![Untimely Grafana Panel Screenshot](https://www.factry.io/blog/introducing-the-untimely-grafana-panel/panel.png "Untimely Grafana Panel Screenshot")
+![Untimely panel with two series, a reset and the tooltip](https://raw.githubusercontent.com/factrylabs/untimely-grafana-panel/master/src/img/screenshot.png)
 
 ## Introduction
 The Untimely Grafana plugin is a panel that facilitates working with distances on the x-axis (or anything else that isn't time).
@@ -8,7 +8,8 @@ The Untimely Grafana plugin is a panel that facilitates working with distances o
 You add queries to your visualization, then select the query that represents the x-axis. The different series will then be interlinked
 based on their timestamps.
 
-It's based on the Grafana React example using Typescript.
+## Requirements
+Grafana 11.6.0 or newer.
 
 ## Features
 
